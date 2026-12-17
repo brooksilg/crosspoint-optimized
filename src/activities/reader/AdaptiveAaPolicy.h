@@ -85,6 +85,9 @@ inline bool shouldDeferPeriodicFullRefresh(const bool deferAaNow, const int page
 // Idle dwell before flushing deferred SD progress writes after rapid page flipping.
 constexpr unsigned long kProgressSaveDwellMs = 1200;
 
+// Idle delay before Smart Sunlight Fading Fix powers off panel rails (well under ~5 s fade onset).
+constexpr unsigned long kSmartFadingFixIdleMs = 1500;
+
 // Returns true if the SD card progress write should be deferred until flipping settles.
 inline bool shouldDeferProgressSave(const bool burstMode, const bool aaPending, const int8_t pendingTurns,
                                     const bool chapterChanged, const bool atEndOfBook) {
@@ -97,6 +100,13 @@ inline bool isProgressSaveDue(const bool dirty, const unsigned long nowMs, const
                               const bool aaPending, const bool renderBusy, const int8_t pendingTurns) {
   if (!dirty || aaPending || renderBusy || pendingTurns != 0) return false;
   return (nowMs - dirtySinceMs) >= kProgressSaveDwellMs;
+}
+
+// Smart fadingFix powers off rails after kSmartFadingFixIdleMs of display inactivity.
+inline bool isSmartPowerOffDue(const bool armed, const unsigned long nowMs, const unsigned long lastRefreshMs,
+                               const bool renderBusy, const bool deferredWorkPending) {
+  if (!armed || renderBusy || deferredWorkPending) return false;
+  return (nowMs - lastRefreshMs) >= kSmartFadingFixIdleMs;
 }
 
 }  // namespace reader_aa

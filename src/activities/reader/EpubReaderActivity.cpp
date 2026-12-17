@@ -1140,6 +1140,9 @@ void EpubReaderActivity::loop() {
   nextTriggered = nextTriggered || touch.next;
   if (!prevTriggered && !nextTriggered) {
     const unsigned long nowMs = millis();
+    if (deferredAa.pending || pendingManualTurn != 0) {
+      renderer.bumpSmartPowerOffTimer(nowMs);
+    }
     const bool inputActive = buttonContactClosed() || anyButtonPressed();
     if (section && overlay == Overlay::None &&
         deferredAa.isDue(nowMs, currentSpineIndex, section->currentPage, RenderLock::peek(), inputActive,
@@ -2295,10 +2298,19 @@ void EpubReaderActivity::renderDeferredAaOverlay() {
   const bool needsFullClean = deferredAa.needsFullClean;
   clearDeferredAa();
 
+  // Ensure panel rails do not stay energized on early exits if fadingFix is enabled
+  // and no queued page turn is immediately taking over the display.
+  const auto finishEarlyPowerOff = [&]() {
+    if (pendingManualTurn == 0) {
+      renderer.powerOffBetweenFramesIfNeeded();
+    }
+  };
+
   const auto t0 = millis();
   auto page = section->loadPage(section->currentPage);
   if (!page) {
     flushDeferredProgressSave();
+    finishEarlyPowerOff();
     return;
   }
 
@@ -2312,12 +2324,14 @@ void EpubReaderActivity::renderDeferredAaOverlay() {
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     if (isCancelled()) {
       LOG_DBG("ERS", "Deferred AA cancelled after full clean (%lums)", millis() - t0);
+      finishEarlyPowerOff();
       return;
     }
   } else if (needsPrecond) {
     renderer.preconditionGrayscale();
     if (isCancelled()) {
       LOG_DBG("ERS", "Deferred AA cancelled after precondition (%lums)", millis() - t0);
+      finishEarlyPowerOff();
       return;
     }
   }
@@ -2330,6 +2344,7 @@ void EpubReaderActivity::renderDeferredAaOverlay() {
   if (!scratch) {
     LOG_ERR("ERS", "OOM: deferred AA strip scratch (%d bytes)", gwBytes * STRIP_ROWS);
     flushDeferredProgressSave();
+    finishEarlyPowerOff();
     return;
   }
 
@@ -2354,6 +2369,7 @@ void EpubReaderActivity::renderDeferredAaOverlay() {
     renderer.setRenderMode(GfxRenderer::BW);
     if (wroteAnyStrip) renderer.cleanupGrayscaleWithFrameBuffer();
     LOG_DBG("ERS", "Deferred AA cancelled before gray display (%lums)", millis() - t0);
+    finishEarlyPowerOff();
     return;
   }
   const auto tStrips = millis();

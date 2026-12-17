@@ -86,3 +86,12 @@ TEST(AdaptiveAaPolicy, ProgressSaveDeferralAndFlushRules) {
   EXPECT_FALSE(isProgressSaveDue(true, 1000 + kProgressSaveDwellMs, 1000, false, false, /*pendingTurns=*/-1));
   EXPECT_TRUE(isProgressSaveDue(true, 1000 + kProgressSaveDwellMs, 1000, false, false, 0));
 }
+
+TEST(AdaptiveAaPolicy, SmartFadingFixIdlePowerOffTiming) {
+  EXPECT_EQ(kSmartFadingFixIdleMs, 1500UL);
+  EXPECT_FALSE(isSmartPowerOffDue(false, 5000, 1000, false, false));
+  EXPECT_FALSE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs - 1, 1000, false, false));
+  EXPECT_FALSE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs, 1000, /*renderBusy=*/true, false));
+  EXPECT_FALSE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs, 1000, false, /*deferredWorkPending=*/true));
+  EXPECT_TRUE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs, 1000, false, false));
+}
