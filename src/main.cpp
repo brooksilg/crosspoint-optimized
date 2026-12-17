@@ -1055,7 +1055,8 @@ void loop() {
     if (lock.ownsLock()) gaugeCapacityPending = BatteryMonitor::loadDesignCapacity();
   }
 
-  renderer.setFadingFix(SETTINGS.fadingFix && CrossPointSettings::fadingFixSupported());
+  renderer.setFadingFixMode(CrossPointSettings::fadingFixSupported() ? SETTINGS.fadingFix
+                                                                     : CrossPointSettings::FADING_FIX_OFF);
 
   // The ROM console does not depend on Arduino USB CDC's connection state.
   if ((Serial || FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF) && millis() - lastMemPrint >= 10000) {
@@ -1346,6 +1347,8 @@ void loop() {
       return;
     }
     skipLoopDelay = activityManager.skipLoopDelay();
+    // Smart fadingFix (mode 2): power off EPD rails after 1.5 s of idle under RenderLock.
+    renderer.pollSmartPowerOff(millis(), 1500);
   }
 
   // Add delay at the end of the loop to prevent tight spinning

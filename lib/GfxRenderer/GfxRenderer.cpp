@@ -2013,16 +2013,54 @@ HalDisplay::RefreshMode GfxRenderer::applyPromotedRefresh(const HalDisplay::Refr
   return promotedRefresh_;
 }
 
+void GfxRenderer::setFadingFixMode(const uint8_t mode) {
+  fadingFixMode = mode;
+  if (fadingFixMode != 2) {
+    smartPowerOffArmed_ = false;
+  }
+}
+
+void GfxRenderer::noteRefreshCompleted(const bool poweredOff) const {
+  if (poweredOff) {
+    smartPowerOffArmed_ = false;
+  } else if (smartFadingFix()) {
+    lastRefreshMs_ = millis();
+    smartPowerOffArmed_ = true;
+  }
+}
+
+void GfxRenderer::bumpSmartPowerOffTimer(const unsigned long nowMs) const {
+  if (smartFadingFix() && smartPowerOffArmed_) {
+    lastRefreshMs_ = nowMs;
+  }
+}
+
+void GfxRenderer::pollSmartPowerOff(const unsigned long nowMs, const unsigned long idleDelayMs) const {
+  if (!smartFadingFix() || !smartPowerOffArmed_) return;
+  if (nowMs - lastRefreshMs_ < idleDelayMs) return;
+  display.powerOffBetweenFrames();
+  smartPowerOffArmed_ = false;
+}
+
+void GfxRenderer::powerOffBetweenFramesIfNeeded() const {
+  if (fadingFixMode == 0) return;
+  display.powerOffBetweenFrames();
+  smartPowerOffArmed_ = false;
+}
+
 void GfxRenderer::displayBuffer(HalDisplay::RefreshMode refreshMode) const {
   auto elapsed = millis() - start_ms;
   LOG_DBG("GFX", "Time = %lu ms from clearScreen to displayBuffer", elapsed);
   refreshMode = applyPromotedRefresh(refreshMode);
-  display.displayBuffer(refreshMode, fadingFix);
+  const bool turnOff = immediateFadingFix();
+  display.displayBuffer(refreshMode, turnOff);
+  noteRefreshCompleted(turnOff);
 }
 
 void GfxRenderer::displayBufferKeepPower(HalDisplay::RefreshMode refreshMode) const {
   refreshMode = applyPromotedRefresh(refreshMode);
   display.displayBuffer(refreshMode, /*turnOffScreen=*/false);
+  noteRefreshCompleted(false);
 }
 
 void GfxRenderer::displayWindow(int x, int y, int width, int height) const {
@@ -2031,24 +2069,29 @@ void GfxRenderer::displayWindow(int x, int y, int width, int height) const {
     return;
   }
   const auto mem = screenRectToAlignedMemRect(orientation, x, y, width, height, panelWidth, panelHeight);
-  if (mem.valid) display.displayWindow(mem.x, mem.y, mem.w, mem.h, fadingFix);
+  if (mem.valid) {
+    const bool turnOff = immediateFadingFix();
+    display.displayWindow(mem.x, mem.y, mem.w, mem.h, turnOff);
+    noteRefreshCompleted(turnOff);
+  }
 }
 
 void GfxRenderer::displayBufferAsync(HalDisplay::RefreshMode refreshMode) const {
   refreshMode = applyPromotedRefresh(refreshMode);
-  // The async path has no turn-off-screen hook, which the sunlight fading fix
-  // relies on; keep those users on the blocking path.
-  if (fadingFix) {
-    display.displayBuffer(refreshMode, fadingFix);
+  // The async path has no turn-off-screen hook, which immediate fadingFix=On
+  // relies on; Smart mode (2) powers off via the idle timer so it stays async.
+  if (immediateFadingFix()) {
+    display.displayBuffer(refreshMode, true);
+    noteRefreshCompleted(true);
     return;
   }
   display.displayBufferAsync(refreshMode);
+  noteRefreshCompleted(false);
 }
 
 void GfxRenderer::waitRefreshComplete() const { display.waitRefreshComplete(); }
 
-bool GfxRenderer::supportsAsyncRefresh() const { return !fadingFix && display.supportsAsyncRefresh(); }
-
+bool GfxRenderer::supportsAsyncRefresh() const { return !immediateFadingFix() && display.supportsAsyncRefresh(); }
 HalDisplay::GrayscaleCapabilities GfxRenderer::grayscaleCapabilities(HalDisplay::GrayscaleMode mode) const {
   return display.grayscaleCapabilities(mode);
 }
@@ -2789,27 +2832,34 @@ size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
 
 void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
-  display.displayGrayscaleBase(applyPromotedRefresh(fallback), fadingFix);
+  const bool turnOff = immediateFadingFix();
+  display.displayGrayscaleBase(applyPromotedRefresh(fallback), turnOff);
+  noteRefreshCompleted(turnOff);
 }
 
 void GfxRenderer::displayGrayscaleBaseKeepPower(HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
   display.displayGrayscaleBase(applyPromotedRefresh(fallback), /*turnOffScreen=*/false);
+  noteRefreshCompleted(false);
 }
 
 bool GfxRenderer::supportsDeferredGrayscaleBase() const { return display.supportsDeferredGrayscaleBase(); }
 
 bool GfxRenderer::displayGrayscaleBaseAsync(HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
-  return display.displayGrayscaleBaseAsync(applyPromotedRefresh(fallback));
+  const bool started = display.displayGrayscaleBaseAsync(applyPromotedRefresh(fallback));
+  noteRefreshCompleted(false);
+  return started;
 }
 
 bool GfxRenderer::displayGrayscaleBase(HalDisplay::GrayscaleMode mode, HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
-  if (!display.displayGrayscaleBase(mode, promotedRefreshPending_ ? promotedRefresh_ : fallback, fadingFix))
+  const bool turnOff = immediateFadingFix();
+  if (!display.displayGrayscaleBase(mode, promotedRefreshPending_ ? promotedRefresh_ : fallback, turnOff))
     return false;
   promotedRefreshPending_ = false;
   absoluteGrayPlanes = mode != HalDisplay::GrayscaleMode::Overlay;
+  noteRefreshCompleted(turnOff);
   return true;
 }
 
@@ -2831,8 +2881,10 @@ void GfxRenderer::copyGrayscaleLsbBuffers() const { display.copyGrayscaleLsbBuff
 void GfxRenderer::copyGrayscaleMsbBuffers() const { display.copyGrayscaleMsbBuffers(frameBuffer); }
 
 void GfxRenderer::displayGrayBuffer() const {
-  display.displayGrayBuffer(fadingFix);
+  const bool turnOff = immediateFadingFix();
+  display.displayGrayBuffer(turnOff);
   absoluteGrayPlanes = false;
+  noteRefreshCompleted(turnOff);
 }
 
 void GfxRenderer::setRenderMode(RenderMode mode) {
