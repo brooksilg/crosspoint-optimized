@@ -169,11 +169,19 @@ class EpubReaderActivity final : public ReaderActivity {
   int backgroundBuildFailedSpine = -1;
   // Bluetooth page turner: every chapter build stops the radio until the chapter is built and its
   // page is shown. False: the radio still holds or is taking the heap, and the build must not run.
-  // Interruptible anti-aliasing cancellation and deferred SD progress save.
+  // Interruptible + adaptive burst-dwell anti-aliasing and deferred SD progress save.
   std::atomic<bool> aaCancelRequested{false};
+  std::atomic<bool> deferredAaRenderRequested{false};
+  reader_aa::DeferredAaState deferredAa;
+  bool currentTurnBurstMode = false;
+  uint32_t deferredAaLoanCount = 0;
+  int deferredAaMarginTop = 0;
+  int deferredAaMarginLeft = 0;
   bool progressSaveDirty = false;
   unsigned long progressDirtySinceMs = 0;
+  void clearDeferredAa();
   void flushDeferredProgressSave();
+  void renderDeferredAaOverlay();
   std::atomic<bool> radioReleasedForBuild{false};
   bool makeRoomForChapterBuild();
   static constexpr uint32_t BUILD_ROOM_WAIT_MS = 5000;

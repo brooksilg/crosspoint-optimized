@@ -2020,6 +2020,11 @@ void GfxRenderer::displayBuffer(HalDisplay::RefreshMode refreshMode) const {
   display.displayBuffer(refreshMode, fadingFix);
 }
 
+void GfxRenderer::displayBufferKeepPower(HalDisplay::RefreshMode refreshMode) const {
+  refreshMode = applyPromotedRefresh(refreshMode);
+  display.displayBuffer(refreshMode, /*turnOffScreen=*/false);
+}
+
 void GfxRenderer::displayWindow(int x, int y, int width, int height) const {
   if (promotedRefreshPending_) {
     displayBuffer();
@@ -2788,6 +2793,11 @@ size_t GfxRenderer::getBufferSize() const { return frameBufferSize; }
 void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
   display.displayGrayscaleBase(applyPromotedRefresh(fallback), fadingFix);
+}
+
+void GfxRenderer::displayGrayscaleBaseKeepPower(HalDisplay::RefreshMode fallback) const {
+  absoluteGrayPlanes = false;
+  display.displayGrayscaleBase(applyPromotedRefresh(fallback), /*turnOffScreen=*/false);
 }
 
 bool GfxRenderer::displayGrayscaleBase(HalDisplay::GrayscaleMode mode, HalDisplay::RefreshMode fallback) const {
