@@ -464,6 +464,8 @@ class GfxRenderer {
   bool displayGrayscaleBase(HalDisplay::GrayscaleMode mode,
                             HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH) const;
   void displayGrayscaleBaseKeepPower(HalDisplay::RefreshMode fallback = HalDisplay::FAST_REFRESH) const;
+  bool supportsDeferredGrayscaleBase() const;
+  bool displayGrayscaleBaseAsync(HalDisplay::RefreshMode fallback = HalDisplay::FAST_REFRESH) const;
   void copyGrayscaleLsbBuffers() const;
   void copyGrayscaleMsbBuffers() const;
   void displayGrayBuffer() const;
