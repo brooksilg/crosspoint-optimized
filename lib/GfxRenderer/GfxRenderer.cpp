@@ -2050,9 +2050,7 @@ void GfxRenderer::waitRefreshComplete() const { display.waitRefreshComplete(); }
 bool GfxRenderer::supportsAsyncRefresh() const { return !fadingFix && display.supportsAsyncRefresh(); }
 
 HalDisplay::GrayscaleCapabilities GfxRenderer::grayscaleCapabilities(HalDisplay::GrayscaleMode mode) const {
-  auto caps = display.grayscaleCapabilities(mode);
-  if (fadingFix) caps.asyncBase = false;
-  return caps;
+  return display.grayscaleCapabilities(mode);
 }
 
 size_t GfxRenderer::readFramebufferRegion(int x, int y, int w, int h, uint8_t* dst, size_t dstCapacity) const {
@@ -2797,6 +2795,13 @@ void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback) const {
 void GfxRenderer::displayGrayscaleBaseKeepPower(HalDisplay::RefreshMode fallback) const {
   absoluteGrayPlanes = false;
   display.displayGrayscaleBase(applyPromotedRefresh(fallback), /*turnOffScreen=*/false);
+}
+
+bool GfxRenderer::supportsDeferredGrayscaleBase() const { return display.supportsDeferredGrayscaleBase(); }
+
+bool GfxRenderer::displayGrayscaleBaseAsync(HalDisplay::RefreshMode fallback) const {
+  absoluteGrayPlanes = false;
+  return display.displayGrayscaleBaseAsync(applyPromotedRefresh(fallback));
 }
 
 bool GfxRenderer::displayGrayscaleBase(HalDisplay::GrayscaleMode mode, HalDisplay::RefreshMode fallback) const {

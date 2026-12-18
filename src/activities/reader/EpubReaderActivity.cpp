@@ -2434,7 +2434,8 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   // then shows base and grays itself instead of repainting a displayed base.
   const bool combinedGrayscaleBase = tiledGrayscale && (!pageHasImages || BoardConfig::isEegoA4()) &&
                                      grayscale.base == HalDisplay::GrayscaleBase::Combined;
-  const bool overlapRefresh = tiledGrayscale && grayscale.asyncBase && !pageHasImages;
+  const bool overlapRefresh = tiledGrayscale && grayscale.asyncBase && !pageHasImages &&
+                              (renderer.supportsDeferredGrayscaleBase() || renderer.supportsAsyncRefresh());
   const bool canDeferTextAa = tiledGrayscale && needsAnyGrayscale && !pageHasImages && !absoluteImageGrayscale &&
                               !combinedGrayscaleBase && overlay == Overlay::None && !BoardConfig::isEegoA4();
   const bool deferAaNow =
@@ -2516,7 +2517,12 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
       renderer.preconditionGrayscale();
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (overlapRefresh) {
-      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, /*async=*/true);
+      if (renderer.supportsDeferredGrayscaleBase()) {
+        renderer.displayGrayscaleBaseAsync(HalDisplay::FAST_REFRESH);
+        pagesUntilFullRefresh--;
+      } else {
+        ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, /*async=*/true);
+      }
     } else {
       renderer.displayGrayscaleBaseKeepPower(HalDisplay::FAST_REFRESH);
       pagesUntilFullRefresh--;
@@ -2569,7 +2575,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
       return true;
     };
 
-    constexpr size_t PLANE_BUF_HEADROOM = 60000;
+    constexpr size_t PLANE_BUF_HEADROOM = 48000;
     constexpr size_t PLANE_BUF_MAX_ALLOC_RESERVE = 16 * 1024;
     const auto planeBufFits = [planeBytes] {
       return ESP.getFreeHeap() >= planeBytes + PLANE_BUF_HEADROOM &&
