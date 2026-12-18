@@ -11,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+#include "AdaptiveAaPolicy.h"
 #include "BookmarkEntry.h"
 #include "ChapterPosition.h"
 #include "ClipSelectionActivity.h"
@@ -168,6 +169,11 @@ class EpubReaderActivity final : public ReaderActivity {
   int backgroundBuildFailedSpine = -1;
   // Bluetooth page turner: every chapter build stops the radio until the chapter is built and its
   // page is shown. False: the radio still holds or is taking the heap, and the build must not run.
+  // Interruptible anti-aliasing cancellation and deferred SD progress save.
+  std::atomic<bool> aaCancelRequested{false};
+  bool progressSaveDirty = false;
+  unsigned long progressDirtySinceMs = 0;
+  void flushDeferredProgressSave();
   std::atomic<bool> radioReleasedForBuild{false};
   bool makeRoomForChapterBuild();
   static constexpr uint32_t BUILD_ROOM_WAIT_MS = 5000;
