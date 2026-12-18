@@ -245,6 +245,7 @@ EpubReaderActivity::~EpubReaderActivity() {
   // taking another here self-deadlocks (renderingMutex is non-recursive).
   settleOverlayRefresh();
   flushDeferredProgressSave();
+  clearDeferredAa();
   discardOverlayPage();  // free the overlay's page snapshot if one is held
   // A radio still stopped for this book's build may start again in the next one.
   if (radioReleasedForBuild.load()) bleturner::afterPaint();
@@ -368,6 +369,7 @@ int EpubReaderActivity::bookPercentFor(const ChapterPosition& position) const {
 
 void EpubReaderActivity::openReaderMenu() {
   aaCancelRequested.store(true, std::memory_order_release);
+  clearDeferredAa();
   flushDeferredProgressSave();
   pendingManualTurn = 0;
   if (usesToolbarMenu()) {
@@ -1101,12 +1103,16 @@ void EpubReaderActivity::loop() {
       held = turns.held;
     }
     bool succeeded = false;
+    const unsigned long nowMs = millis();
+    const bool burst = deferredAa.recordManualTurn(nowMs) || queued > 1;
     while (queued > 0 && section && !isAtEndOfBook()) {
       if (!pageTurnLocked(forward)) break;
       succeeded = true;
       --queued;
     }
     if (succeeded) {
+      currentTurnBurstMode = burst;
+      clearDeferredAa();
       aaCancelRequested.store(false, std::memory_order_release);
     }
     readerSession.noteTurn(forward, succeeded);
@@ -1133,14 +1139,26 @@ void EpubReaderActivity::loop() {
   prevTriggered = prevTriggered || touch.prev;
   nextTriggered = nextTriggered || touch.next;
   if (!prevTriggered && !nextTriggered) {
-    if (reader_aa::isProgressSaveDue(progressSaveDirty, millis(), progressDirtySinceMs, false, RenderLock::peek(),
-                                     pendingManualTurn)) {
+    const unsigned long nowMs = millis();
+    const bool inputActive = buttonContactClosed() || anyButtonPressed();
+    if (section && overlay == Overlay::None &&
+        deferredAa.isDue(nowMs, currentSpineIndex, section->currentPage, RenderLock::peek(), inputActive,
+                         pendingManualTurn)) {
+      aaCancelRequested.store(false, std::memory_order_release);
+      deferredAaRenderRequested.store(true, std::memory_order_release);
+      requestUpdate();
+      return;
+    }
+    if (reader_aa::isProgressSaveDue(progressSaveDirty, nowMs, progressDirtySinceMs, deferredAa.pending,
+                                     RenderLock::peek(), pendingManualTurn)) {
       RenderLock lock(RenderLock::Mode::Try);
       if (lock.ownsLock()) {
         flushDeferredProgressSave();
       }
     }
-    if (!backgroundBuildTick()) {
+    // Hold off background build/prewarm while a deferred AA pass is pending so the B/W
+    // framebuffer stays untouched until the resting page's AA overlay completes.
+    if (!deferredAa.pending && !backgroundBuildTick()) {
       idlePrewarmTick();
     }
     return;
@@ -1179,6 +1197,7 @@ void EpubReaderActivity::loop() {
   // While a chapter loads, presses can adjust turns carried over from the previous chapter.
   if (sectionLoaded ? turnGuardActive : pendingManualTurn != 0) {
     aaCancelRequested.store(true, std::memory_order_release);
+    clearDeferredAa();
     pendingManualTurn = queueTurn(pendingManualTurn, !prevTriggered);
     pendingManualTurnTouch = touch.prev || touch.next;
     return;
@@ -1188,6 +1207,8 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  currentTurnBurstMode = deferredAa.recordManualTurn(millis());
+  clearDeferredAa();
   aaCancelRequested.store(false, std::memory_order_release);
   const bool succeeded = pageTurn(!prevTriggered);
   notePageTurn(!prevTriggered, succeeded);
@@ -1552,6 +1573,7 @@ void EpubReaderActivity::applyOrientation(const uint8_t orientation) {
   }
 
   RenderLock lock(*this);
+  clearDeferredAa();
   flushDeferredProgressSave();
   if (section) {
     rememberCurrentContentOffset();
@@ -1638,6 +1660,7 @@ bool EpubReaderActivity::pageTurnLocked(bool isForwardTurn) {
 bool EpubReaderActivity::skipPages(int amount) {
   if (!section) return false;
   aaCancelRequested.store(true, std::memory_order_release);
+  clearDeferredAa();
   bleturner::acknowledgeLinkNote();
   if (amount > 0) {
     RenderLock lock;
@@ -1773,6 +1796,10 @@ bool EpubReaderActivity::skipLoopDelay() {
 }
 
 void EpubReaderActivity::renderBook() {
+  if (deferredAaRenderRequested.exchange(false, std::memory_order_acq_rel)) {
+    renderDeferredAaOverlay();
+    return;
+  }
   currentPageLinks.clear();
   if (!epub) return;
   // A radio start in flight takes ~50 KB while the stack comes up: the page waits for it rather than
@@ -2113,7 +2140,8 @@ void EpubReaderActivity::renderBook() {
                                estimatedTotalPages != lastSavedPageCount || onLastPageOfBook() != lastSavedAtEnd;
   if (progressChanged) {
     const bool chapterChanged = currentSpineIndex != lastSavedSpineIndex;
-    if (reader_aa::shouldDeferProgressSave(false, false, pendingManualTurn, chapterChanged, onLastPageOfBook())) {
+    if (reader_aa::shouldDeferProgressSave(currentTurnBurstMode, deferredAa.pending, pendingManualTurn, chapterChanged,
+                                           onLastPageOfBook())) {
       progressSaveDirty = true;
       progressDirtySinceMs = millis();
     } else if (saveProgress(currentSpineIndex, section->currentPage, estimatedTotalPages)) {
@@ -2240,6 +2268,11 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
   return saved;
 }
 
+void EpubReaderActivity::clearDeferredAa() {
+  deferredAa.clear();
+  deferredAaRenderRequested.store(false, std::memory_order_release);
+}
+
 void EpubReaderActivity::flushDeferredProgressSave() {
   if (!progressSaveDirty || !epub || !section) return;
   const int estimatedTotalPages = section->estimatedTotalPages();
@@ -2249,6 +2282,92 @@ void EpubReaderActivity::flushDeferredProgressSave() {
     lastSavedPageCount = estimatedTotalPages;
     progressSaveDirty = false;
   }
+}
+
+void EpubReaderActivity::renderDeferredAaOverlay() {
+  if (!section || !epub || overlay != Overlay::None || pageBufferStale || !deferredAa.pending ||
+      currentSpineIndex != deferredAa.spineIndex || section->currentPage != deferredAa.pageNumber ||
+      renderer.frameBufferLoanCount() != deferredAaLoanCount || aaCancelRequested.load(std::memory_order_acquire)) {
+    clearDeferredAa();
+    return;
+  }
+  const bool needsPrecond = deferredAa.needsPrecondition;
+  const bool needsFullClean = deferredAa.needsFullClean;
+  clearDeferredAa();
+
+  const auto t0 = millis();
+  auto page = section->loadPage(section->currentPage);
+  if (!page) {
+    flushDeferredProgressSave();
+    return;
+  }
+
+  const ReaderUtils::ReaderRefreshScope readerRefresh;
+  const int fontId = SETTINGS.getReaderFontId();
+  const auto isCancelled = [&]() { return aaCancelRequested.load(std::memory_order_acquire); };
+
+  if (needsFullClean) {
+    renderer.displayBufferKeepPower(HalDisplay::HALF_REFRESH);
+    renderer.preconditionGrayscale();
+    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+    if (isCancelled()) {
+      LOG_DBG("ERS", "Deferred AA cancelled after full clean (%lums)", millis() - t0);
+      return;
+    }
+  } else if (needsPrecond) {
+    renderer.preconditionGrayscale();
+    if (isCancelled()) {
+      LOG_DBG("ERS", "Deferred AA cancelled after precondition (%lums)", millis() - t0);
+      return;
+    }
+  }
+  const auto tPrecond = millis();
+
+  constexpr int STRIP_ROWS = 80;
+  const int gh = renderer.getDisplayHeight();
+  const int gwBytes = renderer.getDisplayWidthBytes();
+  auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * STRIP_ROWS);
+  if (!scratch) {
+    LOG_ERR("ERS", "OOM: deferred AA strip scratch (%d bytes)", gwBytes * STRIP_ROWS);
+    flushDeferredProgressSave();
+    return;
+  }
+
+  bool wroteAnyStrip = false;
+  auto renderStripPlane = [&](const bool lsbPlane) -> bool {
+    renderer.setRenderMode(lsbPlane ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
+    for (int y = 0; y < gh; y += STRIP_ROWS) {
+      if (isCancelled()) return false;
+      const int rows = (gh - y < STRIP_ROWS) ? (gh - y) : STRIP_ROWS;
+      renderer.beginStripTarget(scratch.get(), y, rows);
+      renderer.clearScreen(0x00);
+      page->render(renderer, fontId, deferredAaMarginLeft, deferredAaMarginTop);
+      renderer.endStripTarget();
+      if (isCancelled()) return false;
+      renderer.writeGrayscalePlaneStrip(lsbPlane, scratch.get(), y, rows);
+      wroteAnyStrip = true;
+    }
+    return true;
+  };
+
+  if (!renderStripPlane(true) || !renderStripPlane(false) || isCancelled()) {
+    renderer.setRenderMode(GfxRenderer::BW);
+    if (wroteAnyStrip) renderer.cleanupGrayscaleWithFrameBuffer();
+    LOG_DBG("ERS", "Deferred AA cancelled before gray display (%lums)", millis() - t0);
+    return;
+  }
+  const auto tStrips = millis();
+
+  renderer.displayGrayBuffer();
+  renderer.setRenderMode(GfxRenderer::BW);
+  const auto tGrayDisplay = millis();
+
+  renderer.cleanupGrayscaleWithFrameBuffer();
+  const auto tEnd = millis();
+  LOG_DBG("ERS", "Deferred AA overlay: precond=%lums strips=%lums gray_display=%lums cleanup=%lums total=%lums",
+          tPrecond - t0, tStrips - tPrecond, tGrayDisplay - tStrips, tEnd - tGrayDisplay, tEnd - t0);
+
+  flushDeferredProgressSave();
 }
 
 void EpubReaderActivity::rememberCurrentContentOffset() {
@@ -2316,6 +2435,10 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   const bool combinedGrayscaleBase = tiledGrayscale && (!pageHasImages || BoardConfig::isEegoA4()) &&
                                      grayscale.base == HalDisplay::GrayscaleBase::Combined;
   const bool overlapRefresh = tiledGrayscale && grayscale.asyncBase && !pageHasImages;
+  const bool canDeferTextAa = tiledGrayscale && needsAnyGrayscale && !pageHasImages && !absoluteImageGrayscale &&
+                              !combinedGrayscaleBase && overlay == Overlay::None && !BoardConfig::isEegoA4();
+  const bool deferAaNow =
+      canDeferTextAa && (currentTurnBurstMode || aaCancelRequested.load(std::memory_order_acquire));
   auto renderGrayscalePass = [&]() {
     // A4 gray planes replace the full page, including its clipping highlights.
     if (BoardConfig::isEegoA4()) drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
@@ -2360,17 +2483,42 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
     // Stash the base without activating; displayGrayBuffer() below commits
     // base + grays as one waveform.
     ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh);
+  } else if (deferAaNow) {
+    // Defer periodic full-refresh boundaries during burst flipping so a 2.3s full
+    // resync never interrupts rapid page turns; the resting page runs it on settle.
+    const bool deferFullClean = reader_aa::shouldDeferPeriodicFullRefresh(deferAaNow, pagesUntilFullRefresh);
+    const bool usePreBwMid = reader_aa::shouldUsePreBwMidForBurst(gpio.deviceIsX3(), needsAnyGrayscale);
+    if (usePreBwMid) {
+      renderer.displayGrayscaleBaseKeepPower(HalDisplay::FAST_REFRESH);
+    } else {
+      renderer.displayBufferKeepPower(HalDisplay::FAST_REFRESH);
+    }
+    if (pagesUntilFullRefresh > 1) {
+      pagesUntilFullRefresh--;
+    }
+    const auto tDisplay = millis();
+    deferredAa.schedule(currentSpineIndex, section ? section->currentPage : -1, tDisplay, currentTurnBurstMode,
+                        aaCancelRequested.load(std::memory_order_acquire),
+                        /*precond=*/gpio.deviceIsX3() && !usePreBwMid, /*fullClean=*/deferFullClean);
+    deferredAaLoanCount = renderer.frameBufferLoanCount();
+    deferredAaMarginTop = orientedMarginTop;
+    deferredAaMarginLeft = orientedMarginLeft;
+    LOG_DBG("ERS", "Page render (burst BW, AA deferred%s%s): prewarm=%lums bw_render=%lums display=%lums total=%lums",
+            usePreBwMid ? ", preBwMid" : "", deferFullClean ? ", clean-deferred" : "", tPrewarm - t0,
+            tBwRender - tPrewarm, tDisplay - tBwRender, tDisplay - t0);
+    return;
   } else if (needsAnyGrayscale) {
+    clearDeferredAa();
     if (pagesUntilFullRefresh <= 1) {
-      // A cleanup refresh settles X3 correctly only when its grayscale
-      // preconditioning waveform runs before the gray planes are written.
-      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+      // Keep rails powered through the base + preconditioning pass; displayGrayBuffer()
+      // performs the final fadingFix power-off once the page is complete.
+      renderer.displayBufferKeepPower(HalDisplay::HALF_REFRESH);
       renderer.preconditionGrayscale();
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (overlapRefresh) {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, /*async=*/true);
     } else {
-      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+      renderer.displayGrayscaleBaseKeepPower(HalDisplay::FAST_REFRESH);
       pagesUntilFullRefresh--;
     }
   } else {
@@ -2951,6 +3099,7 @@ void EpubReaderActivity::settleOverlayRefresh() {
 
 void EpubReaderActivity::openOverlay(Overlay target) {
   aaCancelRequested.store(true, std::memory_order_release);
+  clearDeferredAa();
   mappedInput.resetHomeButtonInput();
   const Overlay previous = overlay;
   const uint32_t paintsBefore = overlayPaintsAfterRender.load();
@@ -3673,6 +3822,7 @@ void EpubReaderActivity::restoreSavedPosition() {
 
 void EpubReaderActivity::prepareForSleep() {
   aaCancelRequested.store(true, std::memory_order_release);
+  clearDeferredAa();
   flushDeferredProgressSave();
   ReaderActivity::prepareForSleep();
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
