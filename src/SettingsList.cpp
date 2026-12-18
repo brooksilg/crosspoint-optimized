@@ -52,8 +52,9 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, homeThemeValues(), "uiTheme",
                          StrId::STR_CAT_DISPLAY));
   if (!BoardConfig::hasTouch()) {
-    auto fadingFix = SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
-                                         StrId::STR_CAT_DISPLAY);
+    auto fadingFix = SettingInfo::Enum(
+        StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix,
+        {StrId::STR_STATE_OFF, StrId::STR_STATE_ON, StrId::STR_STATE_SMART}, "fadingFix", StrId::STR_CAT_DISPLAY);
     // Keep it persisted, but do not offer it where the renderer ignores it.
     if (!CrossPointSettings::fadingFixSupported()) fadingFix.withWebHidden();
     emit(fadingFix);

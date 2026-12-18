@@ -133,6 +133,8 @@ bool HalDisplay::displayGrayscaleBaseAsync(RefreshMode fallback) {
   return einkDisplay.displayGrayscaleBaseAsync(convertRefreshMode(fallback));
 }
 
+void HalDisplay::powerOffBetweenFrames() { einkDisplay.powerOffBetweenFrames(); }
+
 void HalDisplay::preconditionGrayscale() { einkDisplay.preconditionGrayscale(); }
 
 void HalDisplay::preconditionGrayscale(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {

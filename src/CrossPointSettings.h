@@ -359,9 +359,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t longPressMenuFunction = LP_MENU_DISABLED;
   // UI Theme
   uint8_t uiTheme = LYRA;
-  // Sunlight fading compensation
-  uint8_t fadingFix = 0;
-  // The fading fix compensates the X4/X3 grayscale waveforms; other boards never get it.
+  enum FADING_FIX_MODE : uint8_t {
+    FADING_FIX_OFF = 0,
+    FADING_FIX_ON = 1,
+    FADING_FIX_SMART = 2,
+    FADING_FIX_COUNT = 3
+  };
+  // Sunlight fading compensation (0 = Off, 1 = On, 2 = Smart 1.5s idle POF)
+  uint8_t fadingFix = FADING_FIX_OFF;
   static bool fadingFixSupported() {
     const auto board = BoardConfig::ACTIVE.board;
     return board == BoardConfig::Board::XteinkX4 || board == BoardConfig::Board::XteinkX3 ||

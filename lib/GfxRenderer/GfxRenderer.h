@@ -53,7 +53,12 @@ class GfxRenderer {
   mutable bool absoluteGrayPlanes = false;
   bool ditherImagesInBw = false;
   Orientation orientation;
-  bool fadingFix;
+  uint8_t fadingFixMode = 0;  // 0 = Off, 1 = On (per-turn POF), 2 = Smart (idle POF)
+  mutable unsigned long lastRefreshMs_ = 0;
+  mutable bool smartPowerOffArmed_ = false;
+  bool immediateFadingFix() const { return fadingFixMode == 1; }
+  bool smartFadingFix() const { return fadingFixMode == 2; }
+  void noteRefreshCompleted(bool poweredOff) const;
   uint8_t* frameBuffer = nullptr;
   uint32_t frameBufferLoans = 0;
   uint16_t panelWidth = HalDisplay::DISPLAY_WIDTH;
@@ -146,7 +151,7 @@ class GfxRenderer {
 
  public:
   explicit GfxRenderer(HalDisplay& halDisplay)
-      : display(halDisplay), renderMode(BW), orientation(Portrait), fadingFix(false) {}
+      : display(halDisplay), renderMode(BW), orientation(Portrait), fadingFixMode(0) {}
   ~GfxRenderer() { freeBwBufferChunks(); }
 
   // Setup
@@ -235,7 +240,12 @@ class GfxRenderer {
   Orientation getOrientation() const { return orientation; }
 
   // Fading fix control
-  void setFadingFix(const bool enabled) { fadingFix = enabled; }
+  void setFadingFix(const bool enabled) { setFadingFixMode(enabled ? 1 : 0); }
+  void setFadingFixMode(uint8_t mode);
+  uint8_t getFadingFixMode() const { return fadingFixMode; }
+  void bumpSmartPowerOffTimer(unsigned long nowMs) const;
+  void pollSmartPowerOff(unsigned long nowMs, unsigned long idleDelayMs) const;
+  void powerOffBetweenFramesIfNeeded() const;
 
   // Screen ops
   int getScreenWidth() const;
