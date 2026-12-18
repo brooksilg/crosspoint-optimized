@@ -34,7 +34,7 @@ By overlapping grayscale LSB rasterization into the panel's `BUSY` waveform, eli
 | **Mid-burst periodic full-refresh page** | `~2,800 ms` stall | **`609 ms`** (deferred until stop) | **`609 ms`** (deferred until stop) | Zero mid-burst freeze |
 | **SD progress writes during 5-tap flip** | 2–5 writes mid-burst | **0 mid-burst** (1 flush on settle) | **0 mid-burst** (1 flush on settle) | Zero SD bus stall during flips |
 
-*(Xteink X4 and Boox Picco live hardware benchmark tables will be added here as soon as they are profiled.)*
+*(Xteink X4 and Onyx BOOX Picco live hardware benchmark tables will be added here as soon as they are profiled.)*
 
 ---
 
@@ -47,7 +47,7 @@ This fork **only publishes pre-release firmware builds for hardware I physically
 |---|---|---|
 | **Xteink X3** | `UC8253` (`gh_release` / `default`) | **Benchmarked & daily-driven** (logs above) |
 | **Xteink X4** | `SSD1677` (`gh_release` / `default`) | **Testing next** (shares unified ESP32-C3 binary with X3) |
-| **Boox Picco** | `picco-gh_release` | **Testing next** |
+| **Onyx BOOX Picco** | `picco-gh_release` | **Testing next** |
 
 ### Arriving Soon
 | Device | Build Env | Status |
@@ -75,12 +75,12 @@ Built directly into the display driver submodule (branched from CrossPoint's pin
 
 | PR | Repo | Summary | Maturity |
 |---|---|---|---|
-| **[CP PR #1](https://github.com/brooksilg/crosspoint-reader/pull/1)** (`perf/interruptible-aa`) | This repo | Interruptible AA cancellation before `displayGrayBuffer()` (never aborts mid-`BUSY`), deferred SD `saveProgress()`, `60 ms` turn gap (`200 ms → 60 ms`). **Zero SDK changes.** | Ready for upstream |
-| **[CP PR #2](https://github.com/brooksilg/crosspoint-reader/pull/2)** (`perf/adaptive-burst-aa`) | This repo | Adaptive burst-dwell deferred AA (`1.5 s` burst window, `350 ms` settle dwell), dynamic X3 `preBwMid` burst LUT (single-pulse settle), deferred periodic full clean during bursts, keep rails powered between AA passes. | Testing X4 + Picco |
+| **[CP PR #1](https://github.com/brooksilg/crosspoint-optimized/pull/1)** (`perf/interruptible-aa`) | This repo | Interruptible AA cancellation before `displayGrayBuffer()` (never aborts mid-`BUSY`), deferred SD `saveProgress()`, `60 ms` turn gap (`200 ms → 60 ms`). **Zero SDK changes.** | Ready for upstream |
+| **[CP PR #2](https://github.com/brooksilg/crosspoint-optimized/pull/2)** (`perf/adaptive-burst-aa`) | This repo | Adaptive burst-dwell deferred AA (`1.5 s` burst window, `350 ms` settle dwell), dynamic X3 `preBwMid` burst LUT (single-pulse settle), deferred periodic full clean during bursts, keep rails powered between AA passes. | Testing X4 + Picco |
 | **[SDK PR #1](https://github.com/brooksilg/freeink-sdk/pull/1)** (`perf/uc8253-async-base`) | `brooksilg/freeink-sdk` | `Uc8253X3Driver` async refresh + `displayGrayscaleBaseStart()` + pre-strip `DTM1` skip. | Testing X3 soak |
-| **[CP PR #3](https://github.com/brooksilg/crosspoint-reader/pull/3)** (`perf/x3-async-grayscale-base`) | This repo | Wire `displayGrayscaleBaseAsync()` overlap on X3 and lower `PLANE_BUF_HEADROOM` (`60 KB → 48 KB`). | Testing X3 soak |
+| **[CP PR #3](https://github.com/brooksilg/crosspoint-optimized/pull/3)** (`perf/x3-async-grayscale-base`) | This repo | Wire `displayGrayscaleBaseAsync()` overlap on X3 and lower `PLANE_BUF_HEADROOM` (`60 KB → 48 KB`). | Testing X3 soak |
 | **[SDK PR #2](https://github.com/brooksilg/freeink-sdk/pull/2)** (`feat/universal-power-off-between-frames`) | `brooksilg/freeink-sdk` | Universal `powerOffBetweenFrames()` across X3 & X4 controllers without false cold-start `Half`/`Full` promotion. | **Experimental (Draft)** |
-| **[CP PR #4](https://github.com/brooksilg/crosspoint-reader/pull/4)** (`feat/smart-fading-fix`) | This repo | **Settings → Display → Sunlight Fading Fix: `Off / On / Smart`** (`1.5 s` idle rail `POF` under `RenderLock`, immediate `POF` at sleep entry). | **Experimental (Draft)** |
+| **[CP PR #4](https://github.com/brooksilg/crosspoint-optimized/pull/4)** (`feat/smart-fading-fix`) | This repo | **Settings → Display → Sunlight Fading Fix: `Off / On / Smart`** (`1.5 s` idle rail `POF` under `RenderLock`, immediate `POF` at sleep entry). | **Experimental (Draft)** |
 
 ## Releases & Flashing Safely
 

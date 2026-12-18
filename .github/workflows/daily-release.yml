@@ -18,7 +18,7 @@ on:
         default: true
         type: boolean
       build_picco:
-        description: 'Build Boox Picco binary'
+        description: 'Build Onyx BOOX Picco binary'
         required: false
         default: true
         type: boolean
@@ -70,7 +70,7 @@ jobs:
             TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"gh_release","device":"xteink-x3-x4","label":"Xteink X3 / X4 (ESP32-C3)"}]')
           fi
           if [[ "${INC_PICCO}" == "true" ]]; then
-            TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"picco-gh_release","device":"boox-picco","label":"Boox Picco"}]')
+            TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"picco-gh_release","device":"boox-picco","label":"Onyx BOOX Picco"}]')
           fi
           # Uncomment once Xteink X4 Pro arrives and is hardware-verified:
           # TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"x4pro-gh_release","device":"xteink-x4pro","label":"Xteink X4 Pro"}]')
@@ -162,7 +162,7 @@ jobs:
 
           ### Included Targets
           - \`xteink-x3-x4\`: Unified ESP32-C3 build for **Xteink X3** and **Xteink X4**
-          - \`boox-picco\`: Build for **Boox Picco**
+          - \`boox-picco\`: Build for **Onyx BOOX Picco**
 
           ### Flashing Tip (Preserve Stock Firmware & Partition Table)
           Flash **app-only** to your active OTA slot (or empty \`app1\` slot) with \`esptool\` instead of overwriting \`0x8000\` (partition table) so you keep your stock firmware intact and never relocate SPIFFS.
