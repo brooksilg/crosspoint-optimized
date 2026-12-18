@@ -46,6 +46,7 @@
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"
 #include "LcpPassphraseStore.h"
+#include "activities/reader/AdaptiveAaPolicy.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "OpdsTokenStore.h"
@@ -620,6 +621,9 @@ void enterDeepSleep(bool fromTimeout = false) {
   APP_STATE.saveToFile();
 
   activityManager.goToSleep(fromTimeout);
+  // Power down EPD rails immediately after the sleep screen renders (even in Smart mode)
+  // so boost capacitors bleed down across teardown before display.deepSleep() sends DSLP.
+  renderer.powerOffBetweenFramesIfNeeded();
 
   if (isQuickResumeSleep) {
     saveSleepFrameBuffer();
@@ -1348,7 +1352,7 @@ void loop() {
     }
     skipLoopDelay = activityManager.skipLoopDelay();
     // Smart fadingFix (mode 2): power off EPD rails after 1.5 s of idle under RenderLock.
-    renderer.pollSmartPowerOff(millis(), 1500);
+    renderer.pollSmartPowerOff(millis(), reader_aa::kSmartFadingFixIdleMs);
   }
 
   // Add delay at the end of the loop to prevent tight spinning
