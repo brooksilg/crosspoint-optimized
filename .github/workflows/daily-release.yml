@@ -1,0 +1,180 @@
+name: Build Tested-Device Performance Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Pre-release tag / version label, e.g. perf-2026.12.18 (letters, digits, dots, underscores, hyphens)'
+        required: true
+        type: string
+      publish_release:
+        description: 'Publish a GitHub Pre-Release with firmware binaries attached'
+        required: false
+        default: true
+        type: boolean
+      build_x3_x4:
+        description: 'Build Xteink X3 & X4 (unified ESP32-C3 binary)'
+        required: false
+        default: true
+        type: boolean
+      build_picco:
+        description: 'Build Boox Picco binary'
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'perf-*'
+      - 'daily-*'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+      matrix: ${{ steps.meta.outputs.matrix }}
+    steps:
+      - name: Resolve release tag and tested-device matrix
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          BUILD_X3_X4: ${{ inputs.build_x3_x4 }}
+          BUILD_PICCO: ${{ inputs.build_picco }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            PUBLISH="true"
+            INC_X3_X4="true"
+            INC_PICCO="true"
+          else
+            TAG="${INPUT_TAG}"
+            PUBLISH="${INPUT_PUBLISH}"
+            INC_X3_X4="${BUILD_X3_X4}"
+            INC_PICCO="${BUILD_PICCO}"
+          fi
+
+          if [[ ! "${TAG}" =~ ^[A-Za-z0-9._-]{1,120}$ ]]; then
+            echo "::error::Invalid release tag: ${TAG}"
+            exit 1
+          fi
+
+          TARGETS="[]"
+          if [[ "${INC_X3_X4}" == "true" ]]; then
+            TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"gh_release","device":"xteink-x3-x4","label":"Xteink X3 / X4 (ESP32-C3)"}]')
+          fi
+          if [[ "${INC_PICCO}" == "true" ]]; then
+            TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"picco-gh_release","device":"boox-picco","label":"Boox Picco"}]')
+          fi
+          # Uncomment once Xteink X4 Pro arrives and is hardware-verified:
+          # TARGETS=$(echo "${TARGETS}" | jq '. + [{"pio_env":"x4pro-gh_release","device":"xteink-x4pro","label":"Xteink X4 Pro"}]')
+
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${PUBLISH}" >> "${GITHUB_OUTPUT}"
+          echo "matrix={\"include\":${TARGETS}}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+
+      - name: Install PlatformIO Core (6.1.19)
+        run: |
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-v2-${{ runner.os }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-v2-${{ runner.os }}-
+
+      - name: Pin pioarduino core inside platform penv
+        run: |
+          set -euo pipefail
+          pio pkg install -e ${{ matrix.pio_env }}
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+
+      - name: Build firmware for ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          pio run -e ${{ matrix.pio_env }} -j1
+          mkdir -p release-assets
+          OUT="release-assets/crosspoint-${{ needs.prepare.outputs.tag }}-${{ matrix.device }}.bin"
+          cp ".pio/build/${{ matrix.pio_env }}/firmware.bin" "${OUT}"
+          sha256sum "${OUT}" > "${OUT}.sha256"
+
+      - name: Upload device artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: firmware-${{ matrix.device }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish-prerelease:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all device artifacts
+        uses: actions/download-artifact@v5
+        with:
+          pattern: firmware-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish GitHub Pre-Release (Tested Devices Only)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          ## Experimental Performance Build (\`${TAG}\`)
+
+          > **Tested Hardware Only:** This pre-release only publishes binaries for devices I own and actively test on hardware. Do **not** flash onto unlisted boards.
+
+          ### Included Targets
+          - \`xteink-x3-x4\`: Unified ESP32-C3 build for **Xteink X3** and **Xteink X4**
+          - \`boox-picco\`: Build for **Boox Picco**
+
+          ### Flashing Tip (Preserve Stock Firmware & Partition Table)
+          Flash **app-only** to your active OTA slot (or empty \`app1\` slot) with \`esptool\` instead of overwriting \`0x8000\` (partition table) so you keep your stock firmware intact and never relocate SPIFFS.
+
+          See the repository README for measured benchmarks and the stacked upstream PR breakdown.
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --prerelease \
+              --title "Performance Build ${TAG} (Tested Devices Only)" \
+              --notes-file notes.md
+          fi
