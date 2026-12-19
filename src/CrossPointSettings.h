@@ -369,8 +369,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t fadingFix = FADING_FIX_OFF;
   static bool fadingFixSupported() {
     const auto board = BoardConfig::ACTIVE.board;
+    // Picco: Off/On keep stock BOOX behaviour (rails off after every page); Smart holds the rails
+    // between pages and powers down after the idle timeout (see GfxRenderer::setFadingFixMode).
     return board == BoardConfig::Board::XteinkX4 || board == BoardConfig::Board::XteinkX3 ||
-           board == BoardConfig::Board::XteinkX3Uc8279;
+           board == BoardConfig::Board::XteinkX3Uc8279 || board == BoardConfig::Board::Picco;
   }
   // Use book's embedded CSS styles for EPUB rendering (1 = enabled, 0 = disabled)
   uint8_t embeddedStyle = 1;
