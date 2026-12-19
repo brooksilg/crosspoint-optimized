@@ -2014,6 +2014,11 @@ HalDisplay::RefreshMode GfxRenderer::applyPromotedRefresh(const HalDisplay::Refr
 }
 
 void GfxRenderer::setFadingFixMode(const uint8_t mode) {
+  if (mode != fadingFixMode) {
+    // Smart owns power-down through the idle timer; drivers that power off after every page
+    // (Picco SSD2677) keep their rails up instead. No-op on drivers that already do.
+    display.setHoldRailsBetweenFrames(mode == 2);
+  }
   fadingFixMode = mode;
   if (fadingFixMode != 2) {
     smartPowerOffArmed_ = false;

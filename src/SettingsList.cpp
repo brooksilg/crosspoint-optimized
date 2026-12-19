@@ -51,7 +51,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          "refreshFrequency", StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, homeThemeValues(), "uiTheme",
                          StrId::STR_CAT_DISPLAY));
-  if (!BoardConfig::hasTouch()) {
+  // Touch boards don't get the fading fix, except the Picco where Smart holds the panel rails.
+  if (!BoardConfig::hasTouch() || BoardConfig::isPicco()) {
     auto fadingFix = SettingInfo::Enum(
         StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix,
         {StrId::STR_STATE_OFF, StrId::STR_STATE_ON, StrId::STR_STATE_SMART}, "fadingFix", StrId::STR_CAT_DISPLAY);

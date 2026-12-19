@@ -118,6 +118,7 @@ class HalDisplay {
   bool supportsDeferredGrayscaleBase() const;
   bool displayGrayscaleBaseAsync(RefreshMode fallback = FAST_REFRESH);
   void powerOffBetweenFrames();
+  void setHoldRailsBetweenFrames(bool hold);
 
   void copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer);
   void copyGrayscaleMsbBuffers(const uint8_t* msbBuffer);
