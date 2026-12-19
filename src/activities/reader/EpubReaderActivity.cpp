@@ -2456,6 +2456,8 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
                               !combinedGrayscaleBase && overlay == Overlay::None && !BoardConfig::isEegoA4();
   const bool deferAaNow =
       canDeferTextAa && (currentTurnBurstMode || aaCancelRequested.load(std::memory_order_acquire));
+  // Full AA turns without a periodic clean feed the adaptive burst window.
+  bool periodicCleanThisTurn = false;
   auto renderGrayscalePass = [&]() {
     // A4 gray planes replace the full page, including its clipping highlights.
     if (BoardConfig::isEegoA4()) drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
@@ -2516,7 +2518,8 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
     const auto tDisplay = millis();
     deferredAa.schedule(currentSpineIndex, section ? section->currentPage : -1, tDisplay, currentTurnBurstMode,
                         aaCancelRequested.load(std::memory_order_acquire),
-                        /*precond=*/gpio.deviceIsX3() && !usePreBwMid, /*fullClean=*/deferFullClean);
+                        /*precond=*/gpio.deviceIsX3() && !usePreBwMid,
+                        /*fullClean=*/deferFullClean && reader_aa::kCleanOnBurstSettle);
     deferredAaLoanCount = renderer.frameBufferLoanCount();
     deferredAaMarginTop = orientedMarginTop;
     deferredAaMarginLeft = orientedMarginLeft;
@@ -2527,6 +2530,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   } else if (needsAnyGrayscale) {
     clearDeferredAa();
     if (pagesUntilFullRefresh <= 1) {
+      periodicCleanThisTurn = true;
       // Keep rails powered through the base + preconditioning pass; displayGrayBuffer()
       // performs the final fadingFix power-off once the page is complete.
       renderer.displayBufferKeepPower(HalDisplay::HALF_REFRESH);
@@ -2671,6 +2675,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
               "wait=%lums gray_write=%lums gray_display=%lums cleanup=%lums total=%lums (planes buffered: %d)",
               tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayRender - tDisplay, tWait - tGrayRender,
               tGrayWrite - tWait, tGrayDisplay - tGrayWrite, tEnd - tGrayDisplay, tEnd - t0, msbPlaneBuf ? 2 : 1);
+      if (!periodicCleanThisTurn && !pageHasImages) deferredAa.noteFullAaTurn(tEnd - t0);
     } else {
       auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * STRIP_ROWS);
       renderer.waitRefreshComplete();
@@ -2750,6 +2755,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
                 "gray_msb=%lums gray_display=%lums cleanup=%lums total=%lums",
                 tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayLsb - tDisplay, tGrayMsb - tGrayLsb,
                 tGrayDisplay - tGrayMsb, tCleanup - tGrayDisplay, tEnd - t0);
+        if (!periodicCleanThisTurn && !pageHasImages) deferredAa.noteFullAaTurn(tEnd - t0);
       }
     }
   } else {

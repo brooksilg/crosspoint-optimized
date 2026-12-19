@@ -16,6 +16,19 @@ constexpr unsigned long kBurstTurnWindowMs = 1500;
 // Idle dwell after a burst B/W page renders before running the deferred AA overlay pass.
 constexpr unsigned long kBurstAaDwellMs = 350;
 
+// Adaptive burst window: a turn only counts as a burst if it arrives before the previous full AA
+// turn (base + gray pass) could have finished plus this margin. Panels whose AA turn fits inside a
+// brisk reading gap (X4: ~860 ms) keep full AA on every page; slower panels keep a wider window.
+constexpr unsigned long kBurstWindowMarginMs = 100;
+constexpr unsigned long kMinBurstTurnWindowMs = 700;
+
+inline unsigned long adaptiveBurstWindowMs(const unsigned long fullAaTurnMs) {
+  const unsigned long w = fullAaTurnMs + kBurstWindowMarginMs;
+  if (w < kMinBurstTurnWindowMs) return kMinBurstTurnWindowMs;
+  if (w > kBurstTurnWindowMs) return kBurstTurnWindowMs;
+  return w;
+}
+
 // Unsigned wrap-safe elapsed check: true when nowMs >= targetMs (mod 2^32).
 inline bool timeReached(const unsigned long nowMs, const unsigned long targetMs) {
   return static_cast<unsigned long>(nowMs - targetMs) < (1UL << 31);
@@ -31,10 +44,15 @@ struct DeferredAaState {
 
   bool hasLastManualTurn = false;
   unsigned long lastManualTurnAtMs = 0;
+  // Starts at the conservative maximum until a full AA turn has been measured on this panel.
+  unsigned long burstWindowMs = kBurstTurnWindowMs;
+
+  // Feed the duration of a completed full AA turn (no periodic clean) to adapt the burst window.
+  void noteFullAaTurn(const unsigned long turnMs) { burstWindowMs = adaptiveBurstWindowMs(turnMs); }
 
   // Record a manual page turn; returns true if this turn is part of a rapid-flip burst.
   bool recordManualTurn(const unsigned long nowMs) {
-    const bool burst = hasLastManualTurn && (nowMs - lastManualTurnAtMs) < kBurstTurnWindowMs;
+    const bool burst = hasLastManualTurn && (nowMs - lastManualTurnAtMs) < burstWindowMs;
     lastManualTurnAtMs = nowMs;
     hasLastManualTurn = true;
     return burst;
@@ -76,11 +94,17 @@ inline bool shouldUsePreBwMidForBurst(const bool isX3, const bool needsAnyGraysc
   return isX3 && needsAnyGrayscale;
 }
 
-// During rapid burst flipping, defer periodic full refreshes so bursts never stall for ~2.3s;
-// the resting page runs the clean refresh once flipping stops.
+// During rapid burst flipping, defer periodic full refreshes so bursts never stall for ~2.3s.
+// The refresh counter stays clamped at 1, so the clean is paid by the next *regular* (non-burst)
+// turn rather than the burst's resting page: the settle stays a single dwell + AA pass instead of
+// clean + AA (~1.7 s on X4, ~1.8 s on X3).
 inline bool shouldDeferPeriodicFullRefresh(const bool deferAaNow, const int pagesUntilFullRefresh) {
   return deferAaNow && pagesUntilFullRefresh <= 1;
 }
+
+// Whether the burst's resting page should run the deferred periodic clean itself. False: carry it
+// to the next regular turn (see shouldDeferPeriodicFullRefresh).
+constexpr bool kCleanOnBurstSettle = false;
 
 // Idle dwell before flushing deferred SD progress writes after rapid page flipping.
 constexpr unsigned long kProgressSaveDwellMs = 1200;
