@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "BenchHooks.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"
@@ -1084,6 +1085,8 @@ void loop() {
         logSerial.write(buf, bufferSize);
         logSerial.printf("SCREENSHOT_END\n");
 #ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+      } else if (benchHandleCommand(cmd, renderer, logSerial)) {
+        // CMD:SET / GET / BENCHINFO / REBOOT (BenchHooks.h)
       } else if (cmd.startsWith("KEY ")) {
         // CMD:KEY CONFIRM|BACK|HOME|NEXT|PREV: one click, as from a page turner.
         String key = cmd.substring(4);
