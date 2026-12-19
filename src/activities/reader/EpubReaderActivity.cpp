@@ -1,5 +1,7 @@
 #include "EpubReaderActivity.h"
 
+#include "BenchHooks.h"
+
 #include <BlePageTurner.h>
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
@@ -2230,6 +2232,8 @@ void EpubReaderActivity::rememberCurrentContentOffset() {
 void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft) {
+  // Benchmark harness (no-op without CROSSPOINT_SERIAL_TEST_HOOKS): restart the periodic clean counter.
+  if (benchTakeRefreshReset()) pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   const ReaderUtils::ReaderRefreshScope readerRefresh;
   const auto t0 = millis();
   const int fontId = SETTINGS.getReaderFontId();

@@ -5,6 +5,7 @@
 #include <GfxRenderer.h>
 #include <Logging.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -15,6 +16,8 @@
 #include "activities/RenderLock.h"
 
 namespace {
+
+std::atomic<bool> refreshResetRequested{false};
 
 bool parseValue(const String& text, long& out) {
   if (text.length() == 0) return false;
@@ -193,6 +196,11 @@ bool benchHandleCommand(const String& cmd, GfxRenderer& renderer, Print& out) {
         static_cast<unsigned>(ESP.getMaxAllocHeap()));
     return true;
   }
+  if (cmd == "RESETREFRESH") {
+    refreshResetRequested.store(true, std::memory_order_release);
+    out.print("RESETREFRESH_OK\n");
+    return true;
+  }
   if (cmd == "REBOOT") {
     SETTINGS.saveToFile();
     out.print("REBOOT_OK\n");
@@ -204,8 +212,11 @@ bool benchHandleCommand(const String& cmd, GfxRenderer& renderer, Print& out) {
   return false;
 }
 
+bool benchTakeRefreshReset() { return refreshResetRequested.exchange(false, std::memory_order_acq_rel); }
+
 #else
 
 bool benchHandleCommand(const String&, GfxRenderer&, Print&) { return false; }
+bool benchTakeRefreshReset() { return false; }
 
 #endif  // CROSSPOINT_SERIAL_TEST_HOOKS
