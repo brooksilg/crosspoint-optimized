@@ -95,3 +95,24 @@ TEST(AdaptiveAaPolicy, SmartFadingFixIdlePowerOffTiming) {
   EXPECT_FALSE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs, 1000, false, /*deferredWorkPending=*/true));
   EXPECT_TRUE(isSmartPowerOffDue(true, 1000 + kSmartFadingFixIdleMs, 1000, false, false));
 }
+
+TEST(AdaptiveAaPolicy, AdaptiveBurstWindowFollowsMeasuredAaTurn) {
+  // Clamped to [kMinBurstTurnWindowMs, kBurstTurnWindowMs], margin added.
+  EXPECT_EQ(adaptiveBurstWindowMs(860), 960u);    // X4: a 1 s reading gap is not a burst
+  EXPECT_EQ(adaptiveBurstWindowMs(1100), 1200u);  // X3
+  EXPECT_EQ(adaptiveBurstWindowMs(200), kMinBurstTurnWindowMs);
+  EXPECT_EQ(adaptiveBurstWindowMs(5000), kBurstTurnWindowMs);
+
+  DeferredAaState state;
+  EXPECT_EQ(state.burstWindowMs, kBurstTurnWindowMs);  // conservative until measured
+  state.noteFullAaTurn(860);
+  EXPECT_FALSE(state.recordManualTurn(10000));
+  EXPECT_FALSE(state.recordManualTurn(11000));  // 1000 ms gap > 960 ms window
+  EXPECT_TRUE(state.recordManualTurn(11500));   // 500 ms gap is a burst
+}
+
+TEST(AdaptiveAaPolicy, BurstSettleDoesNotRunDeferredClean) {
+  EXPECT_FALSE(kCleanOnBurstSettle);
+  // The clean is still deferred during the burst itself (counter stays clamped).
+  EXPECT_TRUE(shouldDeferPeriodicFullRefresh(true, 1));
+}
